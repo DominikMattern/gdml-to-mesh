@@ -19,6 +19,8 @@
 #include <algorithm>
 
 #include <map>
+#include <stdexcept>
+#include <string>
 
 #include <TopoDS_Shape.hxx>
 #include <TopoDS_Compound.hxx>
@@ -77,13 +79,36 @@ void OCCMesher::run(
     // read optical detector map from GDML <userinfo>
     // <auxiliary auxtype="RMG_detector" auxvalue="optical">
     //   <auxiliary auxtype="sipm_top_0" auxvalue="1000"/>
+    //   <auxiliary auxtype="S054_0" auxvalue=":1052805,true,S054"/>
     //   ...
     // </auxiliary>
+    //
+    // The value follows remage (RMGHardware.cc): "uid" or
+    // "[:]uid[,allow_uid_reuse[,ntuple_name]]". legend-pygeom-l200
+    // writes the long form for physical volumes that share one uid,
+    // e.g. the 81 SiPMs at the bends of an outer barrel module. Only
+    // the uid is needed here.
     // ------------------------------------------------------------
 
     std::map<std::string, int> optical_detectors;
 
     const G4GDMLAuxListType* auxList = parser.GetAuxList();
+
+    auto parse_uid = [](const std::string& value) {
+        std::string uid = value.substr(0, value.find(','));
+        if (!uid.empty() && uid[0] == ':') uid.erase(0, 1);
+        size_t parsed = 0;
+        int result = 0;
+        try {
+            result = std::stoi(uid, &parsed);
+        } catch (const std::exception&) {
+            parsed = 0;
+        }
+        if (uid.empty() || parsed != uid.size())
+            throw std::runtime_error(
+                "invalid RMG_detector uid '" + value + "'");
+        return result;
+    };
 
     if (auxList) {
         for (const auto& aux : *auxList) {
@@ -91,7 +116,7 @@ void OCCMesher::run(
                 if (aux.auxList) {
                     for (const auto& child : *aux.auxList)
                         optical_detectors[child.type] =
-                            std::stoi(child.value);
+                            parse_uid(child.value);
                 }
             }
         }

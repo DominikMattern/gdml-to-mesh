@@ -532,6 +532,7 @@ void InterfaceExtractor::Extract(
         if (A_det)      iface.detector_channel = optical_detectors.at(A.name);
         else if (B_det) iface.detector_channel = optical_detectors.at(B.name);
         iface.boundary = orient.boundary;
+        iface.volume_inside = (int)orient.inside->id;
         assembly.interfaces.push_back(iface);
 
         interfaces_of_volume[A.id].push_back(iface.id);
@@ -611,6 +612,9 @@ void InterfaceExtractor::Extract(
     // steal from interfaces created one level up.
     // --------------------------------------------------------
 
+    // sibling contacts of the same material, cut out but not emitted
+    long n_same_material_contacts = 0;
+
     std::vector<uint64_t> ordered_mothers;
     {
         std::vector<uint64_t> q;
@@ -649,10 +653,6 @@ void InterfaceExtractor::Extract(
                 const VolumeInstance& A = volumes[daughters[a]];
                 const VolumeInstance& B = volumes[daughters[b]];
 
-                // Skip pairs with identical materials — no optical interface possible
-                if (A.material == B.material)
-                    continue;
-
                 // gap-inflated bbox cull so touching pairs survive
                 // (both cached boxes are already enlarged by fuzzy_mm)
                 if (cache[daughters[a]].box.IsOut(cache[daughters[b]].box))
@@ -667,6 +667,22 @@ void InterfaceExtractor::Extract(
                 if (!HasRealSurface(shared, kAreaFloor))
                     continue;
 
+                // cut this patch out of BOTH daughters' mother boundaries.
+                // Also for siblings of the same material: there is no
+                // optical boundary between them (Geant4's SameMaterial),
+                // but without the cut the contact face stays in both
+                // daughter <-> mother interfaces, e.g. the junction of two
+                // pieces of one fibre would refract into the argon. Their
+                // flush daughters (the inner fibre layers) then find
+                // nothing to steal there and drop the face as well.
+                shared_per_daughter[A.id].push_back(shared);
+                shared_per_daughter[B.id].push_back(shared);
+
+                if (A.material == B.material) {
+                    ++n_same_material_contacts;
+                    continue;
+                }
+
                 bool A_det = is_det(A);
                 bool B_det = is_det(B);
 
@@ -674,10 +690,6 @@ void InterfaceExtractor::Extract(
                     OrientInterfaceClassifier(shared, A, B, A_det, B_det);
 
                 emit(A, B, orient, A_det, B_det);
-
-                // cut this patch out of BOTH daughters' mother boundaries
-                shared_per_daughter[A.id].push_back(shared);
-                shared_per_daughter[B.id].push_back(shared);
             }
         }
 
@@ -805,6 +817,8 @@ void InterfaceExtractor::Extract(
     std::cout
         << "\nTotal interfaces found: "
         << assembly.interfaces.size()
+        << " (" << n_same_material_contacts
+        << " contacts between siblings of the same material cut out)"
         << std::endl;
 }
 
@@ -839,6 +853,19 @@ void InterfaceExtractor::WriteInterfacesJSON(
         entry["detector_id"]      = det_id;
         entry["n_triangles"]      = iface.n_triangles;
         entry["area_mm2"]         = iface.area_mm2;
+        // the mesh in the frame of pv_inside (its placement followed by
+        // the shift onto the centre of its solid's bounding box), shared
+        // between interfaces with identical surfaces, and world <- frame
+        // as 3x4 (rows, mm): p_world = R * p_frame + t
+        entry["mesh"]             = iface.mesh.empty() ? json(nullptr) : json(iface.mesh);
+        json transform = json::array();
+        for (int r = 1; r <= 3; ++r) {
+            json row = json::array();
+            for (int c = 1; c <= 4; ++c)
+                row.push_back(iface.world_from_frame.Value(r, c));
+            transform.push_back(row);
+        }
+        entry["transform"]        = transform;
 
         arr.push_back(entry);
     }

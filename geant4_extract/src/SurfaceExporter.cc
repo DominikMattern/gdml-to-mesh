@@ -121,6 +121,19 @@ static std::string TypeStr(G4OpticalSurface* s)
 }
 
 // ============================================================
+// helper: roughness of the surface. The "value" attribute of a GDML
+// opticalsurface is the polish for glisur and sigma_alpha (rad) otherwise;
+// both are exported, the unused one is 0.
+// ============================================================
+
+static void AddRoughness(json& entry, G4OpticalSurface* s)
+{
+    if (!s) return;
+    entry["sigma_alpha"] = s->GetSigmaAlpha() / rad;
+    entry["polish"]      = s->GetPolish();
+}
+
+// ============================================================
 // export metadata/surfaces.json
 // ============================================================
 
@@ -172,6 +185,7 @@ void SurfaceExporter::Export(const std::string& outDir)
             entry["model"]  = ModelStr(osurf);
             entry["finish"] = FinishStr(osurf);
             entry["surf_type"] = TypeStr(osurf);
+            AddRoughness(entry, osurf);
 
             entry["MPT"] = osurf
                 ? ExportMPT(osurf->GetMaterialPropertiesTable())
@@ -215,6 +229,7 @@ void SurfaceExporter::Export(const std::string& outDir)
             entry["model"]     = ModelStr(osurf);
             entry["finish"]    = FinishStr(osurf);
             entry["surf_type"] = TypeStr(osurf);
+            AddRoughness(entry, osurf);
 
             entry["MPT"] = osurf
                 ? ExportMPT(osurf->GetMaterialPropertiesTable())

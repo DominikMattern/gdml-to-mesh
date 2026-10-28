@@ -1,6 +1,7 @@
 #pragma once
 
 #include <TopoDS_Shape.hxx>
+#include <gp_Trsf.hxx>
 
 #include <string>
 #include <cstdint>
@@ -23,4 +24,11 @@ struct VolumeInstance {
     std::string material;
 
     TopoDS_Shape shape;
+
+    // world <- frame of this volume: the placement of the solid in the world
+    // followed by the shift onto the centre of the solid's bounding box (in
+    // the solid's own frame). The shift depends on the solid only, so every
+    // placement of the same logical volume gets the same frame relative to
+    // its solid. Interfaces are meshed in the frame of their inside volume.
+    gp_Trsf world_from_frame;
 };

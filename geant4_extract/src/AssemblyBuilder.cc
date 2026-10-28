@@ -15,12 +15,15 @@
 #include <G4VSolid.hh>
 
 #include <BRep_Builder.hxx>
+#include <BRepBndLib.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
+#include <Bnd_Box.hxx>
 
 #include <TopoDS_Compound.hxx>
 #include <TopoDS_Shape.hxx>
 
 #include <gp_Trsf.hxx>
+#include <gp_Vec.hxx>
 
 #include <iostream>
 #include <set>
@@ -288,6 +291,22 @@ void AssemblyBuilder::Traverse(
 
                 inst.shape =
                     placed;
+
+                // frame for meshing: the placement followed by the shift
+                // onto the centre of the solid's bounding box, taken in the
+                // solid's own frame so it is the same for every placement
+                // of this logical volume
+                {
+                    Bnd_Box box;
+                    BRepBndLib::Add(shape, box, Standard_False);
+                    double x0, y0, z0, x1, y1, z1;
+                    box.Get(x0, y0, z0, x1, y1, z1);
+                    gp_Trsf centre;
+                    centre.SetTranslation(gp_Vec(0.5 * (x0 + x1),
+                                                 0.5 * (y0 + y1),
+                                                 0.5 * (z0 + z1)));
+                    inst.world_from_frame = occ_trsf.Multiplied(centre);
+                }
 
                 assembly_.volumes.push_back(
                     inst

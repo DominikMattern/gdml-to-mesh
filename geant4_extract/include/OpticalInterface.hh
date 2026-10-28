@@ -3,6 +3,7 @@
 #include <string>
 
 #include <TopoDS_Shape.hxx>
+#include <gp_Trsf.hxx>
 
 struct OpticalInterface {
 
@@ -30,7 +31,13 @@ struct OpticalInterface {
     // normals point from pv_inside toward pv_outside
     TopoDS_Shape boundary;
 
+    // VolumeInstance::id of the pv_inside volume, whose frame the interface
+    // is meshed in
+    int volume_inside = -1;
+
     // filled by SurfaceMesher
     int    n_triangles = 0;
     double area_mm2    = 0.0;
+    gp_Trsf     world_from_frame;  // frame of pv_inside, see VolumeInstance
+    std::string mesh;              // shared mesh in that frame ("" if none)
 };
