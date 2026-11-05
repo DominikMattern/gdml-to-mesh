@@ -60,11 +60,8 @@ namespace fs = std::filesystem;
 // Every interface is meshed in the frame of its pv_inside volume
 // (VolumeInstance::world_from_frame: the placement of the solid followed by
 // the shift onto the centre of its bounding box). In that frame the
-// coordinates stay small, so the float32 STL vertices keep their precision
-// (in world coordinates thin layers ~1 m from the origin lose several % of
-// their thickness to rounding), and identical surfaces of different
-// placements of the same logical volume coincide, so they can share one
-// mesh.
+// coordinates stay small, and identical surfaces of different placements of
+// the same logical volume coincide, so they can share one mesh.
 //
 // Placements of one logical volume are not always identical: neighbours
 // cut different contact patches out of them. Interfaces therefore only
@@ -431,13 +428,6 @@ void SurfaceMesher::MeshInterfaces(
   // Standard_False for the parallel flag: the outer OpenMP loop
   // owns the cores. Leaving BRepMesh's own in-parallel flag on
   // would nest parallelism and oversubscribe.
-  //
-  // Both deflections apply at once. The linear one is ABSOLUTE:
-  // relative to the face size it allowed tens of mm on the large
-  // LAr-facing faces (WLSR, cryostat), while the thin layers next
-  // to them (TPB ~1 um) need the same accuracy everywhere. The
-  // angular one gives ~157 facets on a 90 deg fibre bend; the
-  // fibre tests against remage needed ~128 for a match.
   // --------------------------------------------------------
 
   std::vector<int> n_triangles(n, 0);

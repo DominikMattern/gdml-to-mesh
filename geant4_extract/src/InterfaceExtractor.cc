@@ -214,15 +214,6 @@ static Bnd_Box EnlargedBox(const TopoDS_Shape& s, double gap)
 // ============================================================
 // VolCache — per-volume bbox + exploded faces + per-face bbox,
 // all computed ONCE.
-//
-// Previously the O(N^2) pair loops rebuilt this data on every
-// candidate pair: the sibling cull called EnlargedBox() on both
-// shapes (a full BRepBndLib::Add each), and FindSharedFaces
-// re-exploded BOTH solids into faces + face boxes on every call.
-// With one flat mother (LAr) holding ~469 daughters that is
-// ~110k pairs, so each volume's box + face list was rebuilt
-// hundreds of times — the actual cause of the multi-hour run.
-// Caching turns the broad phase into O(1) precomputed box tests.
 // ============================================================
 
 struct VolCache {
