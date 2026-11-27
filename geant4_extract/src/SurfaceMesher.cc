@@ -34,8 +34,11 @@
 #include <TopAbs_ShapeEnum.hxx>
 
 #include <gp_Mat.hxx>
+#include <gp_Pnt.hxx>
+#include <gp_Vec.hxx>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <cstdint>
@@ -84,7 +87,8 @@ namespace fs = std::filesystem;
 //                                 for tools that read world meshes; written
 //                                 from the shared triangulation, no second
 //                                 meshing
-// interfaces.json records the mesh, the frame volume and the transform.
+// interfaces.json records the mesh, the frame volume and the transform,
+// and a quality audit of the mesh (see AuditMesh).
 // ============================================================
 
 namespace {
@@ -329,6 +333,115 @@ size_t WriteSTL(const TopoDS_Shape& meshed, const gp_Trsf& trsf, const std::stri
     return n;
 }
 
+// ------------------------------------------------------------
+// mesh-quality audit
+//
+// The faces of a boundary carry independent triangulations (own node
+// indices), so an edge shared by two faces can only be matched by
+// position: edges are keyed by their two end points, quantized to
+// kEdgeQuantum and ordered canonically. BRepMesh discretizes an edge
+// once and copies its points into both faces, so the two sides give
+// bit-identical keys. Count 1: rim of the surface (open edge; normal
+// for every interface that is not a closed surface, hence informational
+// only), > 2: non-manifold edge (overlapping or duplicated triangles).
+//
+// Degenerate triangles (~zero area) are counted but do not make a mesh
+// broken: a ray never hits them. BRepMesh produces them at surface
+// singularities, e.g. at the poles of a sphere, where two corners
+// coincide; their two remaining edges then coincide as well and are
+// left out of the edge count, which would otherwise report them as
+// non-manifold.
+// ------------------------------------------------------------
+
+constexpr double kEdgeQuantum = 1e-4;           // mm
+constexpr double kDegenerateAreaFloor = 1e-12;  // mm^2
+
+struct EdgeKey {
+    long long ax, ay, az, bx, by, bz;
+    bool operator==(const EdgeKey& o) const {
+        return ax == o.ax && ay == o.ay && az == o.az &&
+               bx == o.bx && by == o.by && bz == o.bz;
+    }
+};
+
+struct EdgeKeyHash {
+    size_t operator()(const EdgeKey& k) const {
+        size_t h = 1469598103934665603ULL;  // FNV-1a
+        for (long long v : {k.ax, k.ay, k.az, k.bx, k.by, k.bz}) {
+            h ^= static_cast<size_t>(v);
+            h *= 1099511628211ULL;
+        }
+        return h;
+    }
+};
+
+EdgeKey MakeEdgeKey(const gp_Pnt& p, const gp_Pnt& q)
+{
+    auto quantize = [](double v) { return std::llround(v / kEdgeQuantum); };
+    long long ax = quantize(p.X()), ay = quantize(p.Y()), az = quantize(p.Z());
+    long long bx = quantize(q.X()), by = quantize(q.Y()), bz = quantize(q.Z());
+    if (std::tie(ax, ay, az) > std::tie(bx, by, bz)) {
+        std::swap(ax, bx);
+        std::swap(ay, by);
+        std::swap(az, bz);
+    }
+    return {ax, ay, az, bx, by, bz};
+}
+
+struct MeshAudit {
+    double area        = 0.0;
+    int    open        = 0;
+    int    nonmanifold = 0;
+    int    degenerate  = 0;
+    bool   empty       = true;
+
+    bool Broken() const { return empty || nonmanifold > 0; }
+};
+
+// audit of the triangulation of `meshed`; all values are independent of
+// the frame, so the audit of a shared mesh holds for every interface using it
+MeshAudit AuditMesh(const TopoDS_Shape& meshed)
+{
+    MeshAudit a;
+    std::unordered_map<EdgeKey, int, EdgeKeyHash> edge_count;
+    for (TopExp_Explorer e(meshed, TopAbs_FACE); e.More(); e.Next()) {
+        TopoDS_Face face = TopoDS::Face(e.Current());
+        TopLoc_Location loc;
+        Handle(Poly_Triangulation) tri = BRep_Tool::Triangulation(face, loc);
+        if (tri.IsNull()) continue;
+        const gp_Trsf& t = loc.Transformation();
+        for (int i = 1; i <= tri->NbTriangles(); ++i) {
+            int n1, n2, n3;
+            tri->Triangle(i).Get(n1, n2, n3);
+            gp_Pnt p1 = tri->Node(n1).Transformed(t);
+            gp_Pnt p2 = tri->Node(n2).Transformed(t);
+            gp_Pnt p3 = tri->Node(n3).Transformed(t);
+            double area = 0.5 * gp_Vec(p1, p2).Crossed(gp_Vec(p1, p3)).Magnitude();
+            a.area += area;
+            if (area < kDegenerateAreaFloor) ++a.degenerate;
+            a.empty = false;
+            EdgeKey k[3] = {MakeEdgeKey(p1, p2), MakeEdgeKey(p2, p3),
+                            MakeEdgeKey(p3, p1)};
+            bool collapsed = false;  // two corners in one quantum cell
+            for (const EdgeKey& e : k)
+                if (e.ax == e.bx && e.ay == e.by && e.az == e.bz) collapsed = true;
+            if (collapsed) continue;
+            for (const EdgeKey& e : k) ++edge_count[e];
+        }
+    }
+    for (const auto& kv : edge_count) {
+        if (kv.second == 1) ++a.open;
+        else if (kv.second > 2) ++a.nonmanifold;
+    }
+    return a;
+}
+
+// seconds since `t0`, for the phase timing
+double SecondsSince(std::chrono::steady_clock::time_point t0)
+{
+    return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+}
+
 }  // namespace
 
 // ============================================================
@@ -357,6 +470,8 @@ void SurfaceMesher::MeshInterfaces(
   //    iteration only reads its own boundary and writes its own slots)
   // --------------------------------------------------------
 
+  auto t_phase = std::chrono::steady_clock::now();
+
   std::vector<TopoDS_Shape> local(n);
   std::vector<Fingerprint>  fingerprint(n);
   // char, not bool: std::vector<bool> packs bits, so parallel writes to
@@ -382,6 +497,10 @@ void SurfaceMesher::MeshInterfaces(
     iface.area_mm2 = fingerprint[i].area;
     meshable[i] = 1;
   }
+
+  std::cout << "  phase 1 (local frames, fingerprints): " << SecondsSince(t_phase)
+            << " s" << std::endl;
+  t_phase = std::chrono::steady_clock::now();
 
   // --------------------------------------------------------
   // 2. assign every interface its mesh owner: a representative with the
@@ -422,6 +541,17 @@ void SurfaceMesher::MeshInterfaces(
   for (int i = 0; i < n; ++i)
     if (owner[i] == i) owners.push_back(i);
 
+  std::cout << "  phase 2 (mesh owners): " << SecondsSince(t_phase) << " s"
+            << std::endl;
+  t_phase = std::chrono::steady_clock::now();
+
+  // largest first: the run time of phase 3 is set by its largest meshes,
+  // which must not be handed out last to an otherwise idle team. Only the
+  // order of the work changes, not its result.
+  std::stable_sort(owners.begin(), owners.end(), [&](int a, int b) {
+    return fingerprint[a].area > fingerprint[b].area;
+  });
+
   // --------------------------------------------------------
   // 3. mesh the owners in their local frame (parallel)
   //
@@ -431,6 +561,7 @@ void SurfaceMesher::MeshInterfaces(
   // --------------------------------------------------------
 
   std::vector<int> n_triangles(n, 0);
+  std::vector<MeshAudit> audit(n);
   const double linearDeflection =
       EnvDeflection("OCC_MESHER_LINEAR_DEFLECTION", kDefaultLinearDeflection);
   const double angularDeflection =
@@ -451,10 +582,22 @@ void SurfaceMesher::MeshInterfaces(
     mesher.Perform();
     std::string mesh_name = "cad/meshes/mesh_" + std::to_string(interfaces[i].id) + ".stl";
     n_triangles[i] = (int)WriteSTL(local[i], gp_Trsf(), mesh_name);
+    audit[i] = AuditMesh(local[i]);
+    if (audit[i].Broken()) {
+#pragma omp critical(mesher_cout)
+      std::cout << "  [WARN] mesh quality of " << mesh_name << " ("
+                << interfaces[i].pv_inside << " -> " << interfaces[i].pv_outside
+                << "): nonmanifold_edges=" << audit[i].nonmanifold
+                << (audit[i].empty ? " (EMPTY MESH)" : "") << std::endl;
+    }
     if (kWriteBrep)
       BRepTools::Write(local[i], ("cad/meshes/mesh_" + std::to_string(interfaces[i].id)
                                   + ".brep").c_str());
   }
+
+  std::cout << "  phase 3 (meshing " << owners.size() << " meshes): "
+            << SecondsSince(t_phase) << " s" << std::endl;
+  t_phase = std::chrono::steady_clock::now();
 
   // --------------------------------------------------------
   // 4. per interface: reference to the shared mesh, and the same
@@ -469,18 +612,33 @@ void SurfaceMesher::MeshInterfaces(
     int o = owner[i];
     iface.mesh = "cad/meshes/mesh_" + std::to_string(interfaces[o].id) + ".stl";
     iface.n_triangles = n_triangles[o];
+    iface.mesh_area_mm2 = audit[o].area;
+    iface.n_open_edges = audit[o].open;
+    iface.n_nonmanifold_edges = audit[o].nonmanifold;
+    iface.n_degenerate_tris = audit[o].degenerate;
+    iface.mesh_empty = audit[o].empty;
     WriteSTL(local[o], iface.world_from_frame,
              "cad/interfaces/interface_" + std::to_string(iface.id) + ".stl");
   }
 
-  int n_shared = 0;
-  for (int i = 0; i < n; ++i)
+  std::cout << "  phase 4 (world STLs): " << SecondsSince(t_phase) << " s"
+            << std::endl;
+
+  int n_shared = 0, n_broken = 0;
+  for (int i = 0; i < n; ++i) {
     if (owner[i] >= 0 && owner[i] != i) ++n_shared;
+    if (owner[i] >= 0 && audit[owner[i]].Broken()) ++n_broken;
+  }
 
   std::cout << "Finished interface meshing: " << n << " interfaces, "
             << owners.size() << " meshes (" << n_shared
             << " interfaces reuse a mesh, " << n_failed
             << " fingerprint matches failed the strict check).\n" << std::endl;
+  if (n_broken > 0)
+    std::cout << "[WARN] " << n_broken << " / " << n
+              << " interfaces use a mesh with quality issues (empty mesh or "
+                 "non-manifold edges), see n_nonmanifold_edges/mesh_empty "
+                 "in interfaces.json\n" << std::endl;
 
   // --------------------------------------------------------
   // write interfaces.json now that all stats are populated

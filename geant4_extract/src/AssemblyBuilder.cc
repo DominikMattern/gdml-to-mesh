@@ -165,13 +165,31 @@ void AssemblyBuilder::Traverse(
         if (solid) {
 
             // ------------------------------------------------
-            // convert solid
+            // convert solid (cached by G4VSolid pointer -- GDML
+            // reuses one <volume> definition across many placements
+            // via <physvolref>/<volumeref>, e.g. all 24 mDOM PMTs
+            // share the identical solid per part. Converting once
+            // per unique pointer instead of once per placement skips
+            // the repeated tessellation/sewing/RepairAndSolidify
+            // cost, which was the actual bottleneck in placement.
             // ------------------------------------------------
 
-            SolidConverter converter;
+            TopoDS_Shape shape;
 
-            TopoDS_Shape shape =
-                converter.Convert(solid);
+            auto cached = solid_cache_.find(solid);
+
+            if (cached != solid_cache_.end()) {
+
+                shape = cached->second;
+            }
+            else {
+
+                SolidConverter converter;
+
+                shape = converter.Convert(solid);
+
+                solid_cache_[solid] = shape;
+            }
 
             if (!shape.IsNull()) {
 

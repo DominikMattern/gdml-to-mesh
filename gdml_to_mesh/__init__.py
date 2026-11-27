@@ -73,6 +73,9 @@ def run(
     rebuild: bool = False,
     verbose: bool = False,
     jobs: int = 8,
+    threads: Optional[int] = None,
+    linear_deflection: Optional[float] = None,
+    angular_deflection: Optional[float] = None,
 ) -> GeometryResult:
     """
     Run the occ_mesher on a GDML file and return a GeometryResult.
@@ -83,7 +86,15 @@ def run(
     output_dir  : where to write cad/ and metadata/ (default: cwd)
     rebuild     : force rebuild of the C++ binary
     verbose     : show cmake/make output
-    jobs        : parallel build jobs
+    jobs        : parallel build jobs (only used when rebuild=True)
+    threads     : OpenMP thread count for the mesher run itself (default:
+                  all available cores). Cap this to let multiple
+                  gdml-to-mesh runs coexist without starving each other
+                  for CPU.
+    linear_deflection  : linear deflection of the interface meshes in mm
+                         (default of the mesher: 1e-3 mm)
+    angular_deflection : angular deflection of the interface meshes in rad
+                         (default of the mesher: 0.01 rad)
 
     Returns
     -------
@@ -93,6 +104,19 @@ def run(
     gdml_path = Path(gdml_file).resolve()
     if not gdml_path.exists():
         raise FileNotFoundError(f"GDML file not found: {gdml_path}")
+
+    # settings of the mesher, passed to it as environment variables
+    settings = {}
+    if threads is not None:
+        settings["OMP_NUM_THREADS"] = str(threads)
+    for name, var, value in (
+            ("linear_deflection", "OCC_MESHER_LINEAR_DEFLECTION", linear_deflection),
+            ("angular_deflection", "OCC_MESHER_ANGULAR_DEFLECTION", angular_deflection)):
+        if value is None:
+            continue
+        if not value > 0:
+            raise ValueError(f"{name} must be positive, got {value}")
+        settings[var] = repr(float(value))
 
     # build binary if needed
     if rebuild:
@@ -104,12 +128,18 @@ def run(
     work_dir.mkdir(parents=True, exist_ok=True)
 
     # run the mesher
-    print(f"gdml-to-mesh: running on {gdml_path.name}...")
+    env = os.environ.copy()
+    env.update(settings)
+
+    print(f"gdml-to-mesh: running on {gdml_path.name}..."
+          + (" (" + ", ".join(f"{k}={v}" for k, v in settings.items()) + ")"
+             if settings else ""))
     result = subprocess.run(
         [str(binary), str(gdml_path)],
         cwd=str(work_dir),
         capture_output=not verbose,
         text=True,
+        env=env,
     )
 
     if result.returncode != 0:

@@ -550,26 +550,30 @@ TopoDS_Shape SolidConverter::ConvertTorus(G4Torus* solid)
 
 TopoDS_Shape SolidConverter::ConvertUnion(G4UnionSolid* solid)
 {
-    auto left  = Convert(solid->GetConstituentSolid(0));
-    auto right = Convert(solid->GetConstituentSolid(1));
+    // Failures give a null shape with a message, as in ConvertMultiUnion:
+    // the volume is then skipped visibly. A single part instead of the
+    // union would silently lose geometry, and a compound of both
+    // (overlapping) parts is no valid solid: its sub-shapes interfere
+    // without sharing topology, which makes every Boolean it takes part
+    // in undefined and leaves inner faces as false interfaces.
+    TopoDS_Shape part[2];
+    for (int i = 0; i < 2; ++i) {
+        part[i] = Convert(solid->GetConstituentSolid(i));
+        if (part[i].IsNull()) {
+            std::cout << "ConvertUnion: constituent " << i << " of "
+                      << solid->GetName() << " could not be converted"
+                      << std::endl;
+            return TopoDS_Shape();
+        }
+    }
 
-    // If either part failed, return what we have rather than null
-    if (left.IsNull() && right.IsNull()) return TopoDS_Shape();
-    if (left.IsNull())  return right;
-    if (right.IsNull()) return left;
-
-    BRepAlgoAPI_Fuse fuse(left, right);
+    BRepAlgoAPI_Fuse fuse(part[0], part[1]);
     fuse.SetFuzzyValue(1e-4);
     fuse.Build();
     if (!fuse.IsDone() || fuse.Shape().IsNull()) {
-        // Return compound of both parts — not a true boolean
-        // but preserves all geometry for meshing purposes
-        BRep_Builder builder;
-        TopoDS_Compound compound;
-        builder.MakeCompound(compound);
-        builder.Add(compound, left);
-        builder.Add(compound, right);
-        return compound;
+        std::cout << "ConvertUnion: fusing the constituents of "
+                  << solid->GetName() << " failed" << std::endl;
+        return TopoDS_Shape();
     }
     return fuse.Shape();
 }
