@@ -309,8 +309,9 @@ def _surface_model(
     both_rindex = _has_rindex(inside) and _has_rindex(outside)
 
     # no surface properties specified -> default case (Geant4: polished
-    # dielectric_dielectric, see below)
-    if g4_surface is None:
+    # dielectric_dielectric, see below); the same for a logical surface
+    # without an optical surface (model "unknown"), which Geant4 ignores
+    if g4_surface is None or g4_surface.get("model") == "unknown":
         if both_rindex:
             return DielectricSurface(), {}, inside, outside
         else:
