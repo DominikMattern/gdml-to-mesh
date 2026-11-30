@@ -86,7 +86,8 @@ def run(
     output_dir  : where to write cad/ and metadata/ (default: cwd)
     rebuild     : force rebuild of the C++ binary
     verbose     : show cmake/make output
-    jobs        : parallel build jobs (only used when rebuild=True)
+    jobs        : parallel build jobs (only used when the binary is built,
+                  i.e. with rebuild=True or if it does not exist yet)
     threads     : OpenMP thread count for the mesher run itself (default:
                   all available cores). Cap this to let multiple
                   gdml-to-mesh runs coexist without starving each other
@@ -121,7 +122,7 @@ def run(
     # build binary if needed
     if rebuild:
         _build.build(verbose=verbose, jobs=jobs)
-    binary = _build.ensure_built(verbose=verbose)
+    binary = _build.ensure_built(verbose=verbose, jobs=jobs)
 
     # set working directory for outputs
     work_dir = Path(output_dir).resolve() if output_dir else Path.cwd()

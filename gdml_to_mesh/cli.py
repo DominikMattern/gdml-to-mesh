@@ -72,7 +72,8 @@ def main():
     p_run.add_argument("--output-dir", default=None, help="Output directory (default: cwd)")
     p_run.add_argument("--rebuild", action="store_true", help="Force rebuild of C++ binary")
     p_run.add_argument("--verbose", action="store_true")
-    p_run.add_argument("--jobs", type=int, default=8, help="Parallel build jobs (only used with --rebuild)")
+    p_run.add_argument("--jobs", type=int, default=8, help="Parallel build jobs (only used if the binary is built: "
+                            "with --rebuild or if it does not exist yet)")
     p_run.add_argument("--threads", type=int, default=None,
                         help="OpenMP thread count for the mesher run (default: all cores). "
                              "Cap this to run multiple gdml-to-mesh jobs side by side without CPU contention.")

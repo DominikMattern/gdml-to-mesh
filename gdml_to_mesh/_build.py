@@ -105,9 +105,9 @@ def build(verbose: bool = False, jobs: int = 8) -> None:
     print(f"gdml-to-mesh: built successfully → {_BINARY}")
 
 
-def ensure_built(verbose: bool = False) -> Path:
+def ensure_built(verbose: bool = False, jobs: int = 8) -> Path:
     """Build if not already built. Returns path to binary."""
     if not is_built():
         print("gdml-to-mesh: occ_mesher binary not found, building...")
-        build(verbose=verbose)
+        build(verbose=verbose, jobs=jobs)
     return _BINARY
