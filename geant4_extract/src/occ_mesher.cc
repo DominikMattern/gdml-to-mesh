@@ -55,8 +55,7 @@ void OCCMesher::run(
     }
 
     // ------------------------------------------------------------
-    // IMPORTANT:
-    // switch cwd so relative includes work
+    // parse from the GDML's directory, so relative includes resolve
     // ------------------------------------------------------------
 
     fs::path old_cwd  = fs::current_path();
@@ -76,18 +75,13 @@ void OCCMesher::run(
     fs::current_path(old_cwd);
 
     // ------------------------------------------------------------
-    // read optical detector map from GDML <userinfo>
+    // optical detectors (physical volume -> uid) from GDML <userinfo>:
     // <auxiliary auxtype="RMG_detector" auxvalue="optical">
-    //   <auxiliary auxtype="sipm_top_0" auxvalue="1000"/>
-    //   <auxiliary auxtype="S054_0" auxvalue=":1052805,true,S054"/>
+    //   <auxiliary auxtype="<pv name>" auxvalue="<uid>"/>
     //   ...
     // </auxiliary>
-    //
-    // The value follows remage (RMGHardware.cc): "uid" or
-    // "[:]uid[,allow_uid_reuse[,ntuple_name]]". legend-pygeom-l200
-    // writes the long form for physical volumes that share one uid,
-    // e.g. the 81 SiPMs at the bends of an outer barrel module. Only
-    // the uid is needed here.
+    // The value follows remage: "uid" or
+    // "[:]uid[,allow_uid_reuse[,ntuple_name]]"; only the uid is used.
     // ------------------------------------------------------------
 
     std::map<std::string, int> optical_detectors;
@@ -209,12 +203,11 @@ void OCCMesher::run(
         builder.Build(world, pv_to_lv);
 
     // ------------------------------------------------------------
-    // export key volumes as STL for the Python visualizer
+    // export every placed volume as STL (for visualization)
     // ------------------------------------------------------------
 
     VolumeSTLExporter volumeExporter;
 
-    // Export all placed volumes as STL (not just LEGEND defaults)
     std::vector<std::string> allVolumeNames;
     for (const auto& vol : detector.volumes)
         allVolumeNames.push_back(vol.name);
@@ -224,10 +217,8 @@ void OCCMesher::run(
     // extract touching interfaces
     // ------------------------------------------------------------
 
-    // Fuzzy tolerance for coincident-face detection between touching
-    // sibling volumes. Geant4's surface tolerance is world-extent
-    // relative and can be unrealistically small/large, so floor it at
-    // 0.1 µm
+    // fuzzy tolerance of the Booleans that find coincident faces:
+    // Geant4's surface tolerance, but at least 0.1 µm
     double surf_tol_mm =
         G4GeometryTolerance::GetInstance()->GetSurfaceTolerance() / CLHEP::mm;
 

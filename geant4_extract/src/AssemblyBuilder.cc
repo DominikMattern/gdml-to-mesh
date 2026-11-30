@@ -143,8 +143,8 @@ void AssemblyBuilder::Traverse(
     bool is_world =
         (pv->GetMotherLogical() == nullptr);
 
-    // Skip volumes whose solid construction is known to be too complex
-    // (e.g. 24-deep boolean subtraction chains) or irrelevant for optical sim
+    // volumes whose name contains one of these strings are not converted
+    // (their daughters still are)
     static const std::set<std::string> kSkipNames = {
         "SupportStructure_physical",
         "TubeHolder_logical",
@@ -165,13 +165,7 @@ void AssemblyBuilder::Traverse(
         if (solid) {
 
             // ------------------------------------------------
-            // convert solid (cached by G4VSolid pointer -- GDML
-            // reuses one <volume> definition across many placements
-            // via <physvolref>/<volumeref>, e.g. all 24 mDOM PMTs
-            // share the identical solid per part. Converting once
-            // per unique pointer instead of once per placement skips
-            // the repeated tessellation/sewing/RepairAndSolidify
-            // cost, which was the actual bottleneck in placement.
+            // convert solid (once per G4VSolid, see solid_cache_)
             // ------------------------------------------------
 
             TopoDS_Shape shape;
@@ -207,13 +201,7 @@ void AssemblyBuilder::Traverse(
                     global_trans.z() / mm;
 
                 // --------------------------------------------
-                // DIRECT affine transform
-                //
-                // Reproduces:
-                //
-                // v' = R*v + t
-                //
-                // exactly like the old working pipeline
+                // world placement: v' = R*v + t
                 // --------------------------------------------
 
                 gp_Trsf occ_trsf;

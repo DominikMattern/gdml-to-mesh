@@ -37,16 +37,16 @@ struct OpticalInterface {
 
   // filled by SurfaceMesher
   int n_triangles = 0;
-  double area_mm2 = 0.0;        // analytic area of the boundary (OCC)
-  gp_Trsf world_from_frame;     // frame of pv_inside, see VolumeInstance
-  std::string mesh;             // shared mesh in that frame ("" if none)
+  double area_mm2 = 0.0;    // analytic area of the boundary (OCC)
+  gp_Trsf world_from_frame; // frame of pv_inside, see VolumeInstance
+  std::string mesh;         // shared mesh in that frame ("" if none)
 
   // mesh-quality audit of that mesh (filled by SurfaceMesher)
-  double mesh_area_mm2 = 0.0;   // summed over the triangles
-  int n_open_edges = 0;         // edges of exactly 1 triangle: the rim of
-                                // an open surface, informational only
-  int n_nonmanifold_edges = 0;  // edges of more than 2 triangles
-  int n_degenerate_tris = 0;    // triangles with ~zero area (harmless,
-                                // e.g. at the poles of a sphere)
-  bool mesh_empty = false;      // tessellation produced no triangles
+  double mesh_area_mm2 = 0.0;  // summed over the triangles
+  int n_open_edges = 0;        // edges of exactly 1 triangle: the rim of
+                               // an open surface, informational only
+  int n_nonmanifold_edges = 0; // edges of more than 2 triangles
+  int n_degenerate_tris = 0;   // triangles with ~zero area (harmless,
+                               // e.g. at the poles of a sphere)
+  bool mesh_empty = false;     // tessellation produced no triangles
 };

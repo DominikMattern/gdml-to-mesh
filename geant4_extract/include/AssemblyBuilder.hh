@@ -46,13 +46,8 @@ private:
 
     std::map<std::string, std::string> pv_to_lv_;
 
-    // GDML reuses one <volume> definition across many placements
-    // (<physvolref>/<volumeref>) -- e.g. all 24 mDOM PMTs share the
-    // identical G4VSolid pointer per part. SolidConverter::Convert()
-    // (tessellation + sewing + RepairAndSolidify) is expensive and was
-    // being re-run once per PLACEMENT even though the input is
-    // byte-identical; cache by solid pointer so each unique local
-    // shape is converted once and every repeat placement just reuses
-    // (then transforms) the cached copy.
+    // converted local shape per G4VSolid: placements of the same logical
+    // volume share the solid, so each solid is converted only once
+    // (SolidConverter::Convert is expensive) and then only transformed
     std::unordered_map<const G4VSolid*, TopoDS_Shape> solid_cache_;
 };

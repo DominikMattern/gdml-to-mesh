@@ -18,8 +18,8 @@
 #include <unordered_map>
 
 // ============================================================
-// canonical name registry
-// G4 material name → legend_theia registry key
+// canonical names: G4 material name → key in the material registry
+// (materials not listed keep their G4 name)
 // ============================================================
 
 static const std::unordered_map<std::string, std::string> kCanonicalNames = {

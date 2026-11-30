@@ -20,8 +20,7 @@
 namespace fs = std::filesystem;
 
 // ============================================================
-// volumes to export by default (key detector volumes)
-// add more names here as the geometry grows
+// volumes exported if no names are given
 // ============================================================
 
 static const std::vector<std::string> kDefaultVolumes = {
@@ -34,12 +33,9 @@ static const std::vector<std::string> kDefaultVolumes = {
     "sipm_bot_0",
 };
 
-// A fiber system can place thousands of individually-tiny volumes (every
-// fiber's own core/cl1/cl2/coating segment -- LEGEND-1000 alone places
-// ~12000 of them), each of which would otherwise get its own STL file.
-// Every volume of the same fiber-layer material is bundled into ONE
-// combined STL instead; every other component keeps its own per-volume
-// file as before.
+// Volumes of these materials (fiber layers: often thousands of small
+// placements) are written into one combined STL, fiber_bundle.stl,
+// instead of one file each.
 static bool IsFiberLayerMaterial(const std::string &mat) {
   return mat == "tpb_on_fibers" || mat == "pmma_cl2" || mat == "pmma" ||
          mat == "ps_fibers";
@@ -64,9 +60,7 @@ void VolumeSTLExporter::Export(
 
     int exported = 0;
 
-    // every fiber-layer volume (core/cl1/cl2/tpb, any length/instance)
-    // accumulates into this ONE compound instead of being tessellated/
-    // written individually below.
+    // collects the fiber-layer volumes, written once at the end
     TopoDS_Compound fiber_bundle;
     BRep_Builder fiber_builder;
     fiber_builder.MakeCompound(fiber_bundle);
@@ -93,16 +87,9 @@ void VolumeSTLExporter::Export(
         }
 
         // ----------------------------------------------------
-        // tessellate
-        //
-        // Relative deflection (isRelative=true) scales the tolerance to
-        // each shape's own size, matching SurfaceMesher's interface
-        // meshing. A fixed ABSOLUTE 0.1mm deflection is fine for small
-        // parts but wildly over-tessellates meter-scale volumes (a
-        // legend-1000 cryostat/LAr shell was producing 30MB+ STLs from
-        // this alone) -- relative deflection keeps visual fidelity
-        // proportional to actual feature size instead of every shape
-        // paying the same absolute facet budget regardless of scale.
+        // tessellate, deflection relative to the size of each edge/face
+        // (an absolute one over-tessellates large volumes); good enough
+        // for visualization
         // ----------------------------------------------------
 
         BRepMesh_IncrementalMesh mesher(vol.shape, 0.1, Standard_True, 0.5);
@@ -115,10 +102,7 @@ void VolumeSTLExporter::Export(
         std::string path =
             outDir + "/" + vol.name + "_" + std::to_string(exported) + ".stl";
 
-        // Binary STL instead of OCC's default ASCII: identical geometry,
-        // typically 5-10x smaller (ASCII writes every vertex/normal as
-        // human-readable text; binary uses fixed-size records). Matches
-        // what SurfaceMesher already does for interface STLs.
+        // binary STL: same geometry, several times smaller than ASCII
         StlAPI_Writer writer;
         writer.ASCIIMode() = Standard_False;
         writer.Write(vol.shape, path.c_str());
@@ -134,8 +118,7 @@ void VolumeSTLExporter::Export(
         ++exported;
     }
 
-    // write the single fiber bundle once, after every matching volume has
-    // been accumulated above.
+    // the combined fiber-layer STL
     if (has_fiber) {
         BRepMesh_IncrementalMesh mesher(fiber_bundle, 0.1, Standard_True, 0.5);
         mesher.Perform();
