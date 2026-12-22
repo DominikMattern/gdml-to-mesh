@@ -767,8 +767,10 @@ void InterfaceExtractor::Extract(
   auto has_daughters = [&](const VolumeInstance &v) {
     return children_of.count(v.id) > 0;
   };
-  auto hidden = [](const TopoDS_Shape &boundary, const VolumeInstance &A,
-                   const VolumeInstance &B) {
+  // the boundary as it is, A inside: enough for hidden interfaces,
+  // which are never written
+  auto unoriented = [](const TopoDS_Shape &boundary, const VolumeInstance &A,
+                       const VolumeInstance &B) {
     return OrientResult{boundary, &A, &B};
   };
 
@@ -887,7 +889,7 @@ void InterfaceExtractor::Extract(
           // same material: hidden, and only if a daughter of D or X could
           // steal from it
           if (D.material == X.material) {
-            steals.push_back({t.idx, &X, stolen, hidden(stolen, D, X),
+            steals.push_back({t.idx, &X, stolen, unoriented(stolen, D, X),
                               has_daughters(D) || has_daughters(X), false,
                               false});
             continue;
@@ -1081,7 +1083,7 @@ void InterfaceExtractor::Extract(
             // hidden, only as a steal source for daughters of A or B
             if (has_daughters(A) || has_daughters(B)) {
 #pragma omp critical(iface_extract)
-              emit(A, B, hidden(shared, A, B), false, false);
+              emit(A, B, unoriented(shared, A, B), false, false);
             }
             continue;
           }
@@ -1192,8 +1194,8 @@ void InterfaceExtractor::Extract(
 
           if (same_material) {
 #pragma omp critical(iface_extract)
-            emit(daughter, mother, hidden(boundary, daughter, mother), false,
-                 false);
+            emit(daughter, mother, unoriented(boundary, daughter, mother),
+                 false, false);
             continue;
           }
 
