@@ -70,9 +70,8 @@ int main(int argc, char **argv) {
   }
 
   // ============================================================
-  // FORCE HIGH-RES TESSELLATION (CRITICAL TEST)
+  // finer tessellation of curved surfaces (Geant4 default: 24 steps)
   // ============================================================
-  // Default is ~24; try 72 first
   G4Polyhedron::SetNumberOfRotationSteps(72);
 
   // ------------------------------------------------------------
@@ -113,7 +112,7 @@ int main(int argc, char **argv) {
   size_t n_boolean_written = 0;
 
   // ------------------------------------------------------------
-  // iterate physical volumes (OPTION A CORE)
+  // iterate physical volumes
   // ------------------------------------------------------------
   for (auto pv : *pvStore) {
     if (!pv)
@@ -156,7 +155,7 @@ int main(int argc, char **argv) {
     }
 
     // ========================================================
-    // 2) boolean / union geometry extraction (FORCED)
+    // 2) mesh of each Boolean solid (once per logical volume)
     // ========================================================
     if (!dynamic_cast<G4BooleanSolid *>(solid))
       continue;
@@ -169,7 +168,6 @@ int main(int argc, char **argv) {
     std::cout << "Extracting boolean solid via placement: " << solid_name
               << "\n";
 
-    // ---- SAFE polyhedron creation ----
     solid->CreatePolyhedron();
     G4Polyhedron *poly = solid->GetPolyhedron();
 
